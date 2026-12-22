@@ -14,6 +14,7 @@ from types import SimpleNamespace
 import aiohttp
 
 from bot.config import NothingHappensConfig
+from bot.data_api import fetch_positions
 from bot.models import MarketOrderIntent, OrderBookSnapshot, Side
 from bot.nothing_happens_control import NothingHappensControlState
 from bot.order_status import normalize_order_status
@@ -23,8 +24,6 @@ from bot.trade_ledger import record_order
 
 logger = logging.getLogger(__name__)
 
-DATA_API_BASE = "https://data-api.polymarket.com"
-POSITIONS_ENDPOINT = f"{DATA_API_BASE}/positions"
 BALANCE_DUST_THRESHOLD = 0.01
 POSITION_GRACE_SEC = 300.0
 POSITIONS_FETCH_TIMEOUT_SEC = 30.0
@@ -204,44 +203,18 @@ def _position_snapshot_from_api(position: dict, market: StandaloneMarket | None)
     )
 
 
-def _extract_positions_payload(payload) -> list[dict]:
-    if isinstance(payload, list):
-        return [item for item in payload if isinstance(item, dict)]
-    if isinstance(payload, dict):
-        if "data" in payload and isinstance(payload.get("data"), list):
-            return [item for item in payload["data"] if isinstance(item, dict)]
-        if "positions" in payload and isinstance(payload.get("positions"), list):
-            return [item for item in payload["positions"] if isinstance(item, dict)]
-        raise ValueError("positions response missing data/positions list")
-    raise ValueError("unexpected positions response payload")
-
-
 async def _fetch_open_positions(
     session: aiohttp.ClientSession,
     wallet_address: str,
 ) -> list[dict]:
-    all_positions: list[dict] = []
-    offset = 0
-    timeout = aiohttp.ClientTimeout(total=POSITIONS_FETCH_TIMEOUT_SEC)
-    while True:
-        async with session.get(
-            POSITIONS_ENDPOINT,
-            params={
-                "user": wallet_address,
-                "redeemable": "false",
-                "sizeThreshold": "0",
-                "limit": str(POSITIONS_PAGE_LIMIT),
-                "offset": str(offset),
-            },
-            timeout=timeout,
-        ) as resp:
-            resp.raise_for_status()
-            payload = await resp.json()
-        page = _extract_positions_payload(payload)
-        all_positions.extend(page)
-        if len(page) < POSITIONS_PAGE_LIMIT:
-            return all_positions
-        offset += len(page)
+    # Data API v2 (v1 /positions was retired); records come back in the legacy v1 shape.
+    return await fetch_positions(
+        session,
+        wallet_address,
+        redeemable=False,
+        page_limit=POSITIONS_PAGE_LIMIT,
+        timeout_sec=POSITIONS_FETCH_TIMEOUT_SEC,
+    )
 
 
 class NothingHappensRuntime:
@@ -449,7 +422,14 @@ class NothingHappensRuntime:
 
     async def _refresh_markets(self) -> None:
         try:
-            markets = await fetch_candidate_markets(self.session)
+            markets = await fetch_candidate_markets(
+                self.session,
+                windowed=True,
+                min_volume=self.cfg.min_market_volume,
+                sports_futures=self.cfg.sports_futures,
+                sports_futures_min_days_to_end=self.cfg.sports_futures_min_days_to_end,
+                sports_futures_max_age_days=self.cfg.sports_futures_max_age_days,
+            )
         except Exception as exc:
             self._last_error = f"markets_refresh_failed: {exc}"
             logger.warning("nothing_happens_markets_refresh_failed: %s", exc)
@@ -489,6 +469,17 @@ class NothingHappensRuntime:
                 fetched_positions = None
                 self._last_error = f"positions_fetch_failed: {exc}"
                 logger.warning("nothing_happens_positions_fetch_failed: %s", exc)
+        elif hasattr(self.exchange, "list_positions"):
+            # Paper exchange with a persistent book of positions: it plays the role of the
+            # Data API so positions survive restarts and are not bought twice.
+            try:
+                fetched_positions = await _run_blocking(
+                    self.background_executor, self.exchange.list_positions
+                )
+            except Exception as exc:
+                fetched_positions = None
+                self._last_error = f"paper_positions_failed: {exc}"
+                logger.warning("nothing_happens_paper_positions_failed: %s", exc)
 
         if fetched_positions is None:
             positions_by_slug = dict(self._positions_by_slug)
@@ -619,7 +610,7 @@ class NothingHappensRuntime:
                 return
 
         no_ask = _best_ask(book)
-        if no_ask <= 0 or no_ask > self.cfg.max_entry_price:
+        if not self._entry_allowed(no_ask, market):
             self._market_in_range_by_slug[market.slug] = False
             self._schedule_backoff(market.slug, failed=False)
             return
@@ -703,7 +694,7 @@ class NothingHappensRuntime:
                 return False
 
         no_ask = _best_ask(book)
-        if no_ask <= 0 or no_ask > self.cfg.max_entry_price:
+        if not self._entry_allowed(no_ask, market):
             self._pending_entries_by_slug.pop(slug, None)
             self._schedule_backoff(slug, failed=False)
             return False
@@ -807,7 +798,7 @@ class NothingHappensRuntime:
         enforce_risk: bool,
     ) -> EntryPlan | None:
         no_ask = _best_ask(book)
-        if no_ask <= 0 or no_ask > self.cfg.max_entry_price:
+        if not self._entry_allowed(no_ask, market):
             return None
 
         submitted_buy_price = self._submitted_buy_price(no_ask)
@@ -1358,6 +1349,35 @@ class NothingHappensRuntime:
                 )
                 if self.cfg.shutdown_on_max_new_positions:
                     self.shutdown_event.set()
+
+    def _entry_allowed(self, no_ask: float, market: StandaloneMarket) -> bool:
+        """Price band plus, for sports futures, the optional time-to-end and market-age limits."""
+        if not self._ask_in_entry_band(no_ask, market):
+            return False
+        if market.segment != "sports_future":
+            return True
+        min_days = self.cfg.sports_futures_min_days_to_end
+        if min_days > 0 and (market.end_ts - time.time()) <= min_days * 86400.0:
+            return False
+        max_age = self.cfg.sports_futures_max_age_days
+        if max_age > 0:
+            # Unknown creation date: nothing shows the market is new, so do not buy it.
+            return market.created_ts > 0 and (time.time() - market.created_ts) <= max_age * 86400.0
+        return True
+
+    def _ask_in_entry_band(self, no_ask: float, market: StandaloneMarket | None = None) -> bool:
+        """True when the best NO ask is tradable: above the floor, at or below the cap.
+
+        The floor looks at the best ask, so every level the order can walk is at or above it:
+        a fill can never average below it. Sports-future markets use their own floor
+        (`sports_futures_min_entry_price`) when it is higher than the global `min_entry_price`.
+        """
+        if no_ask <= 0 or no_ask > self.cfg.max_entry_price:
+            return False
+        floor = self.cfg.min_entry_price
+        if market is not None and market.segment == "sports_future":
+            floor = max(floor, self.cfg.sports_futures_min_entry_price)
+        return no_ask >= floor
 
     def _submitted_buy_price(self, reference_price: float) -> float:
         if self.cfg.max_entry_price > 0:

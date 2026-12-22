@@ -1,0 +1,63 @@
+# report_segments.txt - Run on 2026-12-17 with the scripts in this folder; resolved markets 2025-01-01 .. 2026-12-01.
+
+universe of resolved binary markets by segment: {'game_series': 129780, 'negrisk': 8086, 'plain': 4789, 'crypto': 6406, 'sports_future': 8403, 'finance': 768, 'updown': 4}
+
+=== segments, +3.5c, no fee ===
+bot universe (standalone)                n= 661 groups= 661  NO won 50.1% paid 44.9%  return  +10.7% [-0%, +22%]
+multi-market events                      n= 284 groups= 181  NO won 53.2% paid 47.3%  return  +17.2% [+1%, +34%]
+neg-risk, not sports                     n= 193 groups= 173  NO won 54.4% paid 47.2%  return   +0.5% [-16%, +16%]
+finance                                  n= 237 groups= 178  NO won 43.9% paid 44.4%  return   -2.2% [-20%, +16%]
+crypto                                   n= 234 groups= 202  NO won 50.0% paid 49.3%  return   -5.1% [-18%, +9%]
+games and series                         n= 256 groups= 255  NO won 59.0% paid 52.1%  return   +7.1% [-4%, +17%]
+sports futures (all)                     n=1300 groups= 676  NO won 61.9% paid 51.2%  return  +15.8% [+9%, +23%]
+
+=== sports futures, +3.5c with the fee model ===
+all                                      n=1300 groups= 676  NO won 61.9% paid 51.2%  return  +13.2% [+6%, +20%]
+neg-risk (multi-candidate)               n= 865 groups= 501  NO won 67.1% paid 53.4%  return  +19.3% [+12%, +26%]
+  with today's sports fee type           n= 509 groups= 257  NO won 65.2% paid 52.9%  return  +16.9% [+7%, +25%]
+  without it (older markets)             n= 356 groups= 244  NO won 69.7% paid 54.1%  return  +22.8% [+13%, +32%]
+single yes/no futures                    n= 435 groups= 175  NO won 51.7% paid 46.9%  return   +0.9% [-13%, +16%]
+
+=== neg-risk futures by price paid, +3.5c with fees ===
+entry 0.00-0.15                          n=  17 groups=  17  NO won  0.0% paid  9.3%  return -100.0% [-100%, -100%]
+entry 0.15-0.30                          n=  38 groups=  38  NO won 18.4% paid 22.9%  return  -22.9% [-72%, +40%]
+entry 0.30-0.45                          n=  55 groups=  55  NO won 27.3% paid 38.6%  return  -29.8% [-60%, +2%]
+entry 0.45-0.65                          n= 755 groups= 418  NO won 73.9% paid 57.0%  return  +27.7% [+21%, +34%]
+today's kind, below the band             n=  70 groups=  65  NO won 20.0% paid 27.9%  return  -34.4% [-69%, -1%]
+older markets, below the band            n=  40 groups=  40  NO won 20.0% paid 29.9%  return  -45.1% [-78%, -8%]
+
+=== neg-risk futures inside the band (paid >= 0.45), with fees ===
+all                                      n= 755 groups= 418  NO won 73.9% paid 57.0%  return  +27.7% [+21%, +34%]
+today's kind                             n= 439 groups= 210  NO won 72.4% paid 56.9%  return  +25.1% [+16%, +33%]
+older markets                            n= 316 groups= 208  NO won 75.9% paid 57.2%  return  +31.4% [+22%, +40%]
+all, paying +5c                          n= 739 groups= 411  NO won 73.2% paid 57.7%  return  +24.7% [+18%, +31%]
+all, paying +7c                          n= 725 groups= 404  NO won 72.3% paid 58.9%  return  +20.4% [+14%, +26%]
+volume above $300k                       n=  92 groups=  61  NO won 68.5% paid 58.5%  return  +16.3% [-4%, +34%]
+volume below $300k                       n= 663 groups= 373  NO won 74.7% paid 56.8%  return  +29.3% [+23%, +35%]
+
+=== neg-risk futures inside the band, entering a fixed time before the end ===
+ 90 days before the end                  n=  49 groups=  33  NO won 73.5% paid 57.0%  return  +26.6% [-0%, +48%]
+ 60 days before the end                  n=  75 groups=  58  NO won 66.7% paid 56.8%  return  +15.0% [-9%, +35%]
+ 30 days before the end                  n=  84 groups=  70  NO won 58.3% paid 56.6%  return   -0.6% [-19%, +16%]
+ 14 days before the end                  n=  61 groups=  52  NO won 62.3% paid 56.8%  return   +6.5% [-16%, +26%]
+  7 days before the end                  n=  58 groups=  56  NO won 51.7% paid 57.8%  return  -13.5% [-34%, +7%]
+today's kind of market only:
+ 90 days before the end                  n=  17 groups=  13  NO won 58.8% paid 58.8%  return   -2.3% [-39%, +34%]
+ 60 days before the end                  n=  30 groups=  29  NO won 50.0% paid 56.0%  return  -10.5% [-42%, +21%]
+ 30 days before the end                  n=  58 groups=  52  NO won 43.1% paid 55.9%  return  -25.6% [-47%, -6%]
+ 14 days before the end                  n=  37 groups=  32  NO won 59.5% paid 56.9%  return   +0.6% [-26%, +23%]
+  7 days before the end                  n=  29 groups=  27  NO won 58.6% paid 58.4%  return   -2.8% [-33%, +25%]
+
+=== neg-risk futures inside the band: how old was the market when the rule bought? (first-price rule) ===
+within 2 days of creation                n= 430 groups= 218  NO won 77.2% paid 55.8%  return  +35.9% [+29%, +43%]
+2 to 14 days after creation              n=  72 groups=  59  NO won 50.0% paid 59.5%  return  -15.2% [-36%, +4%]
+14 to 60 days after creation             n=  83 groups=  58  NO won 79.5% paid 58.1%  return  +34.5% [+16%, +50%]
+more than 60 days after creation         n= 170 groups= 107  NO won 72.9% paid 58.6%  return  +22.0% [+6%, +36%]
+after the first 2 days (all)             n= 325 groups= 219  NO won 69.5% paid 58.7%  return  +16.9% [+6%, +27%]
+today's kind of market only:
+within 2 days of creation                n= 271 groups= 119  NO won 74.5% paid 55.5%  return  +31.7% [+22%, +40%]
+after the first 2 days                   n= 168 groups= 101  NO won 69.0% paid 59.2%  return  +14.4% [-3%, +31%]
+
+=== by year (first-price rule), neg-risk futures inside the band, with fees ===
+2025                                     n= 201 groups= 139  NO won 74.1% paid 56.6%  return  +30.2% [+18%, +41%]
+2026                                     n= 554 groups= 279  NO won 73.8% paid 57.2%  return  +26.8% [+19%, +34%]

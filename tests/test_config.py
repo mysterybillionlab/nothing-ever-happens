@@ -60,7 +60,104 @@ def test_load_nothing_happens_config_defaults(tmp_path, monkeypatch) -> None:
     assert strategy.cash_pct_per_trade == 0.02
     assert strategy.fixed_trade_amount == 0.0
     assert strategy.max_entry_price == 0.65
+    assert strategy.min_entry_price == 0.0  # the entry floor is off unless asked for
     assert strategy.max_new_positions == -1
+
+
+def test_min_entry_price_comes_from_config_or_env(tmp_path, monkeypatch) -> None:
+    payload = _base_config(strategy_cfg={"min_entry_price": 0.15})
+    monkeypatch.setenv("CONFIG_PATH", _write_config(tmp_path, payload))
+    assert load_nothing_happens_config()[1].min_entry_price == 0.15
+
+    monkeypatch.setenv("PM_NH_MIN_ENTRY_PRICE", "0.25")
+    assert load_nothing_happens_config()[1].min_entry_price == 0.25
+
+
+def test_sports_futures_is_off_by_default_and_accepts_the_three_modes(tmp_path, monkeypatch) -> None:
+    monkeypatch.setenv("CONFIG_PATH", _write_config(tmp_path, _base_config()))
+    assert load_nothing_happens_config()[1].sports_futures == "off"
+
+    payload = _base_config(strategy_cfg={"sports_futures": "NegRisk"})
+    monkeypatch.setenv("CONFIG_PATH", _write_config(tmp_path, payload))
+    assert load_nothing_happens_config()[1].sports_futures == "negrisk"  # case-insensitive
+
+    monkeypatch.setenv("PM_NH_SPORTS_FUTURES", "all")  # the environment wins over the file
+    assert load_nothing_happens_config()[1].sports_futures == "all"
+
+
+def test_sports_futures_floor_defaults_to_the_backtested_band_and_is_configurable(tmp_path, monkeypatch) -> None:
+    monkeypatch.setenv("CONFIG_PATH", _write_config(tmp_path, _base_config()))
+    assert load_nothing_happens_config()[1].sports_futures_min_entry_price == 0.45
+
+    payload = _base_config(strategy_cfg={"sports_futures_min_entry_price": 0.0})
+    monkeypatch.setenv("CONFIG_PATH", _write_config(tmp_path, payload))
+    assert load_nothing_happens_config()[1].sports_futures_min_entry_price == 0.0
+
+    monkeypatch.setenv("PM_NH_SPORTS_FUTURES_MIN_ENTRY_PRICE", "0.5")
+    assert load_nothing_happens_config()[1].sports_futures_min_entry_price == 0.5
+
+
+@pytest.mark.parametrize("bad", [-0.1, 0.65, 0.9])
+def test_sports_futures_floor_must_sit_below_max_entry_price(tmp_path, monkeypatch, bad) -> None:
+    payload = _base_config(strategy_cfg={"sports_futures_min_entry_price": bad})
+    monkeypatch.setenv("CONFIG_PATH", _write_config(tmp_path, payload))
+    with pytest.raises(ValueError, match="sports_futures_min_entry_price"):
+        load_nothing_happens_config()
+
+
+def test_sports_futures_min_days_to_end_is_off_by_default_and_configurable(tmp_path, monkeypatch) -> None:
+    monkeypatch.setenv("CONFIG_PATH", _write_config(tmp_path, _base_config()))
+    assert load_nothing_happens_config()[1].sports_futures_min_days_to_end == 0.0
+
+    payload = _base_config(strategy_cfg={"sports_futures_min_days_to_end": 45})
+    monkeypatch.setenv("CONFIG_PATH", _write_config(tmp_path, payload))
+    assert load_nothing_happens_config()[1].sports_futures_min_days_to_end == 45.0
+
+    monkeypatch.setenv("PM_NH_SPORTS_FUTURES_MIN_DAYS_TO_END", "60")
+    assert load_nothing_happens_config()[1].sports_futures_min_days_to_end == 60.0
+
+
+@pytest.mark.parametrize("bad", [-1, 90, 400])
+def test_sports_futures_min_days_to_end_must_fit_the_discovery_window(tmp_path, monkeypatch, bad) -> None:
+    payload = _base_config(strategy_cfg={"sports_futures_min_days_to_end": bad})
+    monkeypatch.setenv("CONFIG_PATH", _write_config(tmp_path, payload))
+    with pytest.raises(ValueError, match="sports_futures_min_days_to_end"):
+        load_nothing_happens_config()
+
+
+def test_sports_futures_max_age_is_off_by_default_and_configurable(tmp_path, monkeypatch) -> None:
+    monkeypatch.setenv("CONFIG_PATH", _write_config(tmp_path, _base_config()))
+    assert load_nothing_happens_config()[1].sports_futures_max_age_days == 0.0
+
+    payload = _base_config(strategy_cfg={"sports_futures_max_age_days": 2})
+    monkeypatch.setenv("CONFIG_PATH", _write_config(tmp_path, payload))
+    assert load_nothing_happens_config()[1].sports_futures_max_age_days == 2.0
+
+    monkeypatch.setenv("PM_NH_SPORTS_FUTURES_MAX_AGE_DAYS", "1.5")
+    assert load_nothing_happens_config()[1].sports_futures_max_age_days == 1.5
+
+
+@pytest.mark.parametrize("bad", [-1, 91, 400])
+def test_sports_futures_max_age_must_be_a_sane_number_of_days(tmp_path, monkeypatch, bad) -> None:
+    payload = _base_config(strategy_cfg={"sports_futures_max_age_days": bad})
+    monkeypatch.setenv("CONFIG_PATH", _write_config(tmp_path, payload))
+    with pytest.raises(ValueError, match="sports_futures_max_age_days"):
+        load_nothing_happens_config()
+
+
+def test_sports_futures_rejects_unknown_modes(tmp_path, monkeypatch) -> None:
+    payload = _base_config(strategy_cfg={"sports_futures": "yes"})
+    monkeypatch.setenv("CONFIG_PATH", _write_config(tmp_path, payload))
+    with pytest.raises(ValueError, match="sports_futures"):
+        load_nothing_happens_config()
+
+
+@pytest.mark.parametrize("bad_floor", [-0.01, 0.65, 0.9])
+def test_min_entry_price_must_sit_below_max_entry_price(tmp_path, monkeypatch, bad_floor) -> None:
+    payload = _base_config(strategy_cfg={"min_entry_price": bad_floor})
+    monkeypatch.setenv("CONFIG_PATH", _write_config(tmp_path, payload))
+    with pytest.raises(ValueError, match="min_entry_price"):
+        load_nothing_happens_config()
 
 
 def test_load_nothing_happens_config_applies_env_overrides(tmp_path, monkeypatch) -> None:

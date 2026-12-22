@@ -7,6 +7,11 @@ from typing import Any
 
 SUPPORTED_RUNTIME = "nothing_happens"
 
+# Opt-in market segment, paper mode only: sports futures/awards ("will X win the title").
+# "off" = original universe, "negrisk" = only multi-candidate (mutually exclusive) markets, "all" = every
+# sports-keyword market that is not a game/series market.
+SPORTS_FUTURES_MODES = ("off", "negrisk", "all")
+
 
 def _env_bool(name: str, default: bool) -> bool:
     raw = os.getenv(name)
@@ -126,6 +131,9 @@ class NothingHappensConfig:
     min_trade_amount: float = 5.0
     fixed_trade_amount: float = 0.0
     max_entry_price: float = 0.65
+    # Optional floor on the best NO ask. 0 disables it (original behaviour). The cheapest NO
+    # entries (almost-certain events) had the worst results in the backtest, see README.
+    min_entry_price: float = 0.0
     allowed_slippage: float = 0.30
     request_concurrency: int = 4
     buy_retry_count: int = 3
@@ -134,6 +142,18 @@ class NothingHappensConfig:
     max_new_positions: int = -1
     shutdown_on_max_new_positions: bool = False
     redeemer_interval_sec: int = 1800
+    # Gamma volume floor (USD) applied server-side during market discovery. 0 disables it.
+    min_market_volume: float = 0.0
+    sports_futures: str = "off"
+    # Floor on the best NO ask for sports-future markets only (0 disables it). The backtested gain sits in
+    # the 0.45-0.65 band; cheaper entries lost money on today's markets, see README.
+    sports_futures_min_entry_price: float = 0.45
+    # Sports-future markets must end in more than this many days (0 disables it). Backtested gains came
+    # from entries 60-90 days before the end; late entries showed none. A hypothesis for paper testing.
+    sports_futures_min_days_to_end: float = 0.0
+    # Sports-future markets must have been created within this many days (0 disables it). The backtested
+    # gain was largest for entries right after a market's creation. A hypothesis for paper testing.
+    sports_futures_max_age_days: float = 0.0
 
 
 def load_nothing_happens_config() -> tuple[ExchangeConfig, NothingHappensConfig]:
@@ -182,6 +202,10 @@ def _load_nothing_happens_config(
             "PM_NH_MAX_ENTRY_PRICE",
             float(strat.get("max_entry_price", 0.65)),
         ),
+        min_entry_price=_env_float(
+            "PM_NH_MIN_ENTRY_PRICE",
+            float(strat.get("min_entry_price", 0.0)),
+        ),
         allowed_slippage=_env_float(
             "PM_NH_ALLOWED_SLIPPAGE",
             float(strat.get("allowed_slippage", 0.30)),
@@ -213,6 +237,25 @@ def _load_nothing_happens_config(
         redeemer_interval_sec=_env_int(
             "PM_NH_REDEEMER_INTERVAL_SEC",
             int(strat.get("redeemer_interval_sec", 1800)),
+        ),
+        min_market_volume=_env_float(
+            "PM_NH_MIN_MARKET_VOLUME",
+            float(strat.get("min_market_volume", 0.0)),
+        ),
+        sports_futures=(
+            _env_optional("PM_NH_SPORTS_FUTURES") or str(strat.get("sports_futures", "off"))
+        ).strip().lower(),
+        sports_futures_min_entry_price=_env_float(
+            "PM_NH_SPORTS_FUTURES_MIN_ENTRY_PRICE",
+            float(strat.get("sports_futures_min_entry_price", 0.45)),
+        ),
+        sports_futures_min_days_to_end=_env_float(
+            "PM_NH_SPORTS_FUTURES_MIN_DAYS_TO_END",
+            float(strat.get("sports_futures_min_days_to_end", 0.0)),
+        ),
+        sports_futures_max_age_days=_env_float(
+            "PM_NH_SPORTS_FUTURES_MAX_AGE_DAYS",
+            float(strat.get("sports_futures_max_age_days", 0.0)),
         ),
     )
     _validate_nothing_happens_config(strategy)
@@ -246,6 +289,11 @@ def _validate_nothing_happens_config(cfg: NothingHappensConfig) -> None:
         raise ValueError(f"fixed_trade_amount must be >= 0, got {cfg.fixed_trade_amount}")
     if not (0 < cfg.max_entry_price <= 1.0):
         raise ValueError(f"max_entry_price must be in (0, 1.0], got {cfg.max_entry_price}")
+    if not (0 <= cfg.min_entry_price < cfg.max_entry_price):
+        raise ValueError(
+            "min_entry_price must be >= 0 and below max_entry_price "
+            f"({cfg.max_entry_price}), got {cfg.min_entry_price}"
+        )
     if not (0 < cfg.allowed_slippage <= 1.0):
         raise ValueError(f"allowed_slippage must be in (0, 1.0], got {cfg.allowed_slippage}")
     if cfg.request_concurrency < 1:
@@ -262,3 +310,21 @@ def _validate_nothing_happens_config(cfg: NothingHappensConfig) -> None:
         raise ValueError(f"max_new_positions must be >= -1, got {cfg.max_new_positions}")
     if cfg.redeemer_interval_sec < 60:
         raise ValueError(f"redeemer_interval_sec must be >= 60, got {cfg.redeemer_interval_sec}")
+    if cfg.min_market_volume < 0:
+        raise ValueError(f"min_market_volume must be >= 0, got {cfg.min_market_volume}")
+    if not (0 <= cfg.sports_futures_min_entry_price < cfg.max_entry_price):
+        raise ValueError(
+            "sports_futures_min_entry_price must be >= 0 and below max_entry_price "
+            f"({cfg.max_entry_price}), got {cfg.sports_futures_min_entry_price}"
+        )
+    if not (0 <= cfg.sports_futures_min_days_to_end < 90):
+        raise ValueError(
+            "sports_futures_min_days_to_end must be >= 0 and below 90 (the discovery window), "
+            f"got {cfg.sports_futures_min_days_to_end}"
+        )
+    if not (0 <= cfg.sports_futures_max_age_days <= 90):
+        raise ValueError(
+            f"sports_futures_max_age_days must be between 0 and 90, got {cfg.sports_futures_max_age_days}"
+        )
+    if cfg.sports_futures not in SPORTS_FUTURES_MODES:
+        raise ValueError(f"sports_futures must be one of {SPORTS_FUTURES_MODES}, got {cfg.sports_futures!r}")

@@ -52,19 +52,26 @@ def resolve_default_wallet() -> str | None:
 
 def fetch_positions(wallet: str) -> list[dict]:
     """Fetch all positions (open + redeemable) from Data API."""
-    positions = []
-    for redeemable in ("true", "false"):
-        resp = requests.get(
-            f"{DATA_API_BASE}/positions",
-            params={"user": wallet, "redeemable": redeemable, "sizeThreshold": "0"},
-            timeout=30,
-        )
-        if resp.status_code == 200:
-            data = resp.json()
-            if isinstance(data, list):
-                for p in data:
-                    p["_redeemable"] = redeemable == "true"
-                positions.extend(data)
+    # Data API v2: cursor paging, snake_case records. v1 /positions was retired (HTTP 410).
+    sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+    from bot.data_api import POSITIONS_ENDPOINT, extract_page, select_positions
+
+    records: list[dict] = []
+    cursor = None
+    for _ in range(200):
+        params = {"user": wallet, "limit": "100"}
+        if cursor:
+            params["cursor"] = cursor
+        resp = requests.get(POSITIONS_ENDPOINT, params=params, timeout=30)
+        if resp.status_code != 200:
+            break
+        page, cursor = extract_page(resp.json())
+        records.extend(page)
+        if cursor is None:
+            break
+    positions = select_positions(records, redeemable=None)
+    for p in positions:
+        p["_redeemable"] = p["redeemable"]
     return positions
 
 

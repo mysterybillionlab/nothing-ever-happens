@@ -1,0 +1,61 @@
+# report_standalone.txt - Run on 2026-12-20 with the scripts in this folder; resolved markets 2025-01-01 .. 2026-12-01.
+
+range 2025-01-01 .. 2026-12-01 | standalone candidates (single-market events): 1680 | with price history: 1656 | trades at +1c: 692
+NO resolves in 71.7% of these markets
+
+=== cost sensitivity: assumed cost above the recorded price (return per trade, trade bootstrap 95%) ===
+  +1.0c                      n= 692   +21.3%  [+8.7%, +36.0%]
+  +1.0c and 5% fee model     n= 692   +18.0%  [+5.8%, +32.0%]
+  +2.0c                      n= 676   +16.7%  [+4.9%, +29.8%]
+  +2.0c and 5% fee model     n= 676   +13.5%  [+2.2%, +26.1%]
+  +3.5c                      n= 661   +10.7%  [-0.4%, +22.1%]
+  +3.5c and 5% fee model     n= 661    +7.7%  [-2.9%, +18.8%]
+  +5.0c                      n= 644    +5.7%  [-3.8%, +16.4%]
+  +5.0c and 5% fee model     n= 644    +2.9%  [-6.3%, +13.3%]
+  +3.5c and fees, resampling whole months: [-2.9%, +18.1%] (23 months)
+
+=== does NO win more often than its price implies? (+1c) ===
+  entry 0.00-0.10  n=  39  NO won  7.7% paid  5.2%  return  +56.9%
+  entry 0.10-0.20  n=  41  NO won 17.1% paid 14.4%  return  +12.8%
+  entry 0.20-0.35  n= 100  NO won 38.0% paid 27.6%  return  +35.7%
+  entry 0.35-0.50  n= 173  NO won 51.4% paid 42.3%  return  +20.5%
+  entry 0.50-0.65  n= 339  NO won 66.1% paid 58.1%  return  +14.4%
+
+=== by month of resolution (+1c) ===
+  months with a negative return: 8 of 23
+
+=== by total market volume (+1c) ===
+  volume 10k-25k   n= 132   +36.3%  [+9.6%, +72.4%]
+  volume 25k-100k  n= 255   +24.1%  [+7.8%, +40.7%]
+  volume 100k-inf  n= 305   +12.5%  [-9.1%, +38.6%]
+
+=== entry floor: change in return per trade versus no floor (+1c, paired bootstrap) ===
+  floor 0.05: keeps  671 of 692  change  -0.5%  [-9.4%, +4.6%]
+  floor 0.10: keeps  653 of 692  change  -2.1%  [-14.3%, +6.4%]
+  floor 0.15: keeps  630 of 692  change  -1.3%  [-13.4%, +8.3%]
+  floor 0.20: keeps  612 of 692  change  -1.7%  [-14.5%, +8.3%]
+  floor 0.25: keeps  579 of 692  change  -2.4%  [-15.1%, +8.2%]
+  floor 0.30: keeps  548 of 692  change  -3.1%  [-16.3%, +7.8%]
+
+=== bot switched on on the 1st of each month (21 starts, intervals resample events) ===
+  +1.0c
+  all buys                                 n= 298 groups= 243  NO won 38.6% paid 32.8%  return   -3.1% [-21%, +16%]
+     NO under 0.15                         n=  75 groups=  61  NO won  1.3% paid  6.5%  return  -84.3% [-100%, -51%]
+     0.15 - 0.45                           n= 129 groups= 114  NO won 38.8% paid 31.2%  return  +24.6% [-6%, +59%]
+     0.45 - 0.65                           n=  94 groups=  92  NO won 68.1% paid 55.8%  return  +23.7% [+6%, +42%]
+     with a 0.15 floor                     n= 223 groups= 193  NO won 51.1% paid 41.6%  return  +24.2% [+4%, +45%]
+    resampling whole starts: [-21.7%, +14.3%]; starts with a negative return: 13 of 21
+  +3.5c and 5% fee model
+  all buys                                 n= 279 groups= 227  NO won 36.2% paid 33.1%  return  -14.0% [-30%, +4%]
+     NO under 0.15                         n=  68 groups=  58  NO won  1.5% paid  8.3%  return  -87.2% [-100%, -60%]
+     0.15 - 0.45                           n= 121 groups= 105  NO won 36.4% paid 31.2%  return   +7.9% [-20%, +38%]
+     0.45 - 0.65                           n=  90 groups=  86  NO won 62.2% paid 54.6%  return  +11.9% [-8%, +32%]
+     with a 0.15 floor                     n= 211 groups= 180  NO won 47.4% paid 41.1%  return   +9.6% [-10%, +30%]
+    resampling whole starts: [-31.5%, +2.0%]; starts with a negative return: 14 of 21
+  +5.0c and 5% fee model
+  all buys                                 n= 274 groups= 222  NO won 35.8% paid 34.1%  return  -17.6% [-34%, -1%]
+     NO under 0.15                         n=  61 groups=  52  NO won  1.6% paid  9.1%  return  -87.4% [-100%, -59%]
+     0.15 - 0.45                           n= 116 groups= 101  NO won 31.9% paid 30.3%  return   -5.5% [-34%, +25%]
+     0.45 - 0.65                           n=  97 groups=  92  NO won 61.9% paid 54.3%  return  +11.9% [-6%, +30%]
+     with a 0.15 floor                     n= 213 groups= 181  NO won 45.5% paid 41.2%  return   +2.4% [-15%, +21%]
+    resampling whole starts: [-34.6%, -2.1%]; starts with a negative return: 15 of 21

@@ -49,6 +49,49 @@ def test_build_exchange_uses_live_client_when_enabled():
     factory.assert_called_once_with(exchange, allow_trading=True)
 
 
+def test_signal_handlers_fall_back_to_signal_module_on_windows_loops():
+    from bot.main import _install_signal_handlers
+
+    class WindowsLoop:
+        def __init__(self):
+            self.scheduled = []
+
+        def add_signal_handler(self, *_args):
+            raise NotImplementedError
+
+        def call_soon_threadsafe(self, fn):
+            self.scheduled.append(fn)
+
+    loop, fired, installed = WindowsLoop(), [], {}
+    with patch("bot.main.signal.signal", side_effect=lambda sig, handler: installed.setdefault(sig, handler)):
+        _install_signal_handlers(loop, lambda: fired.append(True))
+
+    assert len(installed) == 2  # SIGINT and SIGTERM
+    next(iter(installed.values()))(2, None)  # what the OS would call in the main thread
+    assert len(loop.scheduled) == 1
+    loop.scheduled[0]()
+    assert fired == [True]
+
+
+def test_build_exchange_paper_mode_trades_real_books_unless_disabled(monkeypatch, tmp_path):
+    from bot.exchange.paper_live import LiveBookPaperExchangeClient
+
+    exchange = ExchangeConfig(
+        host="https://clob.polymarket.com",
+        chain_id=137,
+        signature_type=2,
+        private_key=None,
+        funder_address=None,
+        live_send_enabled=False,
+    )
+    monkeypatch.setenv("PAPER_STATE_PATH", str(tmp_path / "state.json"))
+    assert isinstance(_build_exchange(exchange), LiveBookPaperExchangeClient)
+
+    monkeypatch.setenv("PAPER_REAL_BOOKS", "0")
+    built = _build_exchange(exchange)
+    assert type(built) is PaperExchangeClient
+
+
 def test_resolve_live_wallet_address_uses_signer_for_direct_eoa():
     exchange = ExchangeConfig(
         host="https://clob.polymarket.com",

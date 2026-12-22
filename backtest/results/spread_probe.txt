@@ -1,0 +1,7 @@
+# spread_probe.txt - run on 2026-12-17; live books, so the numbers depend on the moment.
+
+markets discovered: 590 (340 sports futures)
+books read: 530 | NO midpoint in the entry zone (0.35, 0.65): 30
+bot universe: only 4 books, too few
+sports futures, neg-risk: n=13 | ask minus mid: median 1.0c mean 1.4c p90 2.5c | $20 fill minus mid: median 1.5c mean 1.4c | $20 fillable in 13/13
+sports futures, other: n=13 | ask minus mid: median 2.0c mean 5.5c p90 5.0c | $20 fill minus mid: median 2.0c mean 6.7c | $20 fillable in 13/13

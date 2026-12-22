@@ -1,4 +1,5 @@
 import asyncio
+import dataclasses
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
@@ -339,6 +340,51 @@ async def test_sync_positions_preserves_existing_holdings_on_fetch_failure() -> 
     assert runtime.risk.open_exposure_by_market[market.slug] == pytest.approx(10.0)
 
 
+class PaperBookExchange(StubExchange):
+    """Paper exchange that keeps its own persistent book of positions."""
+
+    def __init__(self, positions: list[dict], **kwargs) -> None:
+        super().__init__(**kwargs)
+        self._positions = positions
+
+    def list_positions(self) -> list[dict]:
+        return self._positions
+
+
+@pytest.mark.asyncio
+async def test_sync_positions_reads_the_paper_exchange_book_when_there_is_no_wallet() -> None:
+    market = _make_market(slug="already-held")
+    exchange = PaperBookExchange(
+        [
+            {
+                "slug": market.slug,
+                "title": market.question,
+                "outcome": "No",
+                "asset": market.no_token_id,
+                "conditionId": market.condition_id,
+                "size": 20.0,
+                "avgPrice": 0.5,
+                "initialValue": 10.0,
+                "curPrice": 0.6,
+                "currentValue": 12.0,
+                "cashPnl": 2.0,
+                "percentPnl": 20.0,
+                "endDate": market.end_date,
+            }
+        ]
+    )
+    runtime = _make_runtime(exchange=exchange)  # wallet_address=None -> paper mode
+    runtime._markets_by_slug[market.slug] = market
+
+    await runtime._sync_positions()
+
+    assert list(runtime._positions_by_slug) == [market.slug]
+    assert runtime._positions_by_slug[market.slug].source == "data_api"
+    assert runtime.risk.open_exposure_total_usd == pytest.approx(10.0)
+    # a market already held after a restart must not be bought a second time
+    assert market.slug not in {m.slug for m in runtime._eligible_markets()}
+
+
 @pytest.mark.asyncio
 async def test_run_price_cycle_waits_for_initial_remote_position_sync() -> None:
     runtime = _make_runtime(wallet_address="0xwallet")
@@ -350,6 +396,179 @@ async def test_run_price_cycle_waits_for_initial_remote_position_sync() -> None:
     await runtime._run_price_cycle()
 
     runtime._evaluate_market.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("min_entry_price", "ask_price", "queued"),
+    [
+        (0.0, 0.02, True),  # floor disabled: even a 2-cent NO is bought, as in the original bot
+        (0.20, 0.05, False),  # below the floor
+        (0.20, 0.20, True),  # exactly at the floor
+        (0.20, 0.45, True),  # inside the band
+        (0.20, 0.70, False),  # above max_entry_price still rejected
+    ],
+)
+async def test_min_entry_price_floors_the_best_no_ask(
+    min_entry_price: float, ask_price: float, queued: bool
+) -> None:
+    market = _make_market(slug="floored")
+    exchange = StubExchange(
+        order_books={
+            # Deep enough that the depth check ($5 target) never interferes: only the floor is under test.
+            market.no_token_id: _make_book(
+                token_id=market.no_token_id, ask_price=ask_price, bid_price=ask_price, ask_size=10_000.0
+            )
+        }
+    )
+    runtime = _make_runtime(
+        exchange=exchange,
+        cfg=NothingHappensConfig(fixed_trade_amount=5.0, buy_retry_count=1, min_entry_price=min_entry_price),
+    )
+    runtime._cash_balance = 100.0
+
+    await runtime._evaluate_market(market)
+
+    assert (market.slug in runtime._pending_entries_by_slug) is queued
+    assert runtime._market_in_range_by_slug[market.slug] is queued
+    assert exchange.market_orders == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("segment", "futures_floor", "ask_price", "queued"),
+    [
+        ("sports_future", 0.45, 0.30, False),  # cheap entry in a sports future: below its own floor
+        ("sports_future", 0.45, 0.45, True),  # exactly at the floor
+        ("sports_future", 0.45, 0.60, True),
+        ("sports_future", 0.0, 0.30, True),  # floor disabled
+        ("standalone", 0.45, 0.30, True),  # the original universe is untouched by the futures floor
+    ],
+)
+async def test_sports_futures_floor_applies_to_that_segment_only(
+    segment: str, futures_floor: float, ask_price: float, queued: bool
+) -> None:
+    market = dataclasses.replace(_make_market(slug=f"seg-{segment}"), segment=segment)
+    exchange = StubExchange(
+        order_books={
+            market.no_token_id: _make_book(
+                token_id=market.no_token_id, ask_price=ask_price, bid_price=ask_price, ask_size=10_000.0
+            )
+        }
+    )
+    runtime = _make_runtime(
+        exchange=exchange,
+        cfg=NothingHappensConfig(
+            fixed_trade_amount=5.0, buy_retry_count=1, sports_futures="negrisk",
+            sports_futures_min_entry_price=futures_floor,
+        ),
+    )
+    runtime._cash_balance = 100.0
+
+    await runtime._evaluate_market(market)
+
+    assert (market.slug in runtime._pending_entries_by_slug) is queued
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("segment", "min_days", "days_left", "queued"),
+    [
+        ("sports_future", 45.0, 20.0, False),  # ends too soon
+        ("sports_future", 45.0, 60.0, True),
+        ("sports_future", 0.0, 2.0, True),  # filter disabled
+        ("standalone", 45.0, 2.0, True),  # the original universe never looks at it
+    ],
+)
+async def test_sports_futures_min_days_to_end_applies_to_that_segment_only(
+    segment: str, min_days: float, days_left: float, queued: bool
+) -> None:
+    end_ts = datetime.now(timezone.utc).timestamp() + days_left * 86400.0
+    market = dataclasses.replace(_make_market(slug=f"days-{segment}"), segment=segment, end_ts=end_ts)
+    exchange = StubExchange(
+        order_books={
+            market.no_token_id: _make_book(token_id=market.no_token_id, ask_price=0.55, bid_price=0.54, ask_size=10_000.0)
+        }
+    )
+    runtime = _make_runtime(
+        exchange=exchange,
+        cfg=NothingHappensConfig(
+            fixed_trade_amount=5.0, buy_retry_count=1, sports_futures="negrisk",
+            sports_futures_min_days_to_end=min_days,
+        ),
+    )
+    runtime._cash_balance = 100.0
+
+    await runtime._evaluate_market(market)
+
+    assert (market.slug in runtime._pending_entries_by_slug) is queued
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("segment", "max_age", "age_days", "queued"),
+    [
+        ("sports_future", 2.0, 0.5, True),  # created this morning
+        ("sports_future", 2.0, 5.0, False),  # too old
+        ("sports_future", 2.0, None, False),  # creation date unknown: nothing shows it is new
+        ("sports_future", 0.0, 400.0, True),  # filter disabled
+        ("standalone", 2.0, 400.0, True),  # the original universe never looks at it
+    ],
+)
+async def test_sports_futures_max_age_applies_to_that_segment_only(
+    segment: str, max_age: float, age_days: float | None, queued: bool
+) -> None:
+    created = 0.0 if age_days is None else datetime.now(timezone.utc).timestamp() - age_days * 86400.0
+    market = dataclasses.replace(_make_market(slug=f"age-{segment}"), segment=segment, created_ts=created)
+    exchange = StubExchange(
+        order_books={
+            market.no_token_id: _make_book(token_id=market.no_token_id, ask_price=0.55, bid_price=0.54, ask_size=10_000.0)
+        }
+    )
+    runtime = _make_runtime(
+        exchange=exchange,
+        cfg=NothingHappensConfig(
+            fixed_trade_amount=5.0, buy_retry_count=1, sports_futures="negrisk", sports_futures_max_age_days=max_age
+        ),
+    )
+    runtime._cash_balance = 100.0
+
+    await runtime._evaluate_market(market)
+
+    assert (market.slug in runtime._pending_entries_by_slug) is queued
+
+
+@pytest.mark.asyncio
+async def test_global_floor_still_wins_when_higher_than_the_futures_floor() -> None:
+    market = dataclasses.replace(_make_market(slug="seg-high-global"), segment="sports_future")
+    runtime = _make_runtime(
+        cfg=NothingHappensConfig(min_entry_price=0.55, sports_futures="negrisk", sports_futures_min_entry_price=0.45)
+    )
+
+    assert runtime._ask_in_entry_band(0.50, market) is False
+    assert runtime._ask_in_entry_band(0.55, market) is True
+
+
+@pytest.mark.asyncio
+async def test_min_entry_price_also_guards_dispatch_and_entry_plan() -> None:
+    market = _make_market(slug="floored-late")
+    cheap_book = _make_book(token_id=market.no_token_id, ask_price=0.05, bid_price=0.04, ask_size=10_000.0)
+    exchange = StubExchange(order_books={market.no_token_id: cheap_book})
+    runtime = _make_runtime(
+        exchange=exchange,
+        cfg=NothingHappensConfig(fixed_trade_amount=5.0, buy_retry_count=1, min_entry_price=0.20),
+    )
+    runtime._cash_balance = 100.0
+
+    assert await runtime._build_entry_plan(market, cheap_book, enforce_risk=False) is None
+
+    # A market queued while it was in the band must not be bought once its ask falls below the floor.
+    runtime._enqueue_pending_entry(market)
+    assert market.slug in runtime._pending_entries_by_slug
+    pending = runtime._pending_entries_by_slug[market.slug]
+    assert await runtime._dispatch_pending_entry(pending) is False
+    assert market.slug not in runtime._pending_entries_by_slug
+    assert exchange.market_orders == []
 
 
 @pytest.mark.asyncio
@@ -626,8 +845,18 @@ async def test_success_without_fill_quantities_quarantines_instead_of_fabricatin
 
 @pytest.mark.asyncio
 async def test_fetch_open_positions_paginates_all_pages() -> None:
-    first_page = [{"slug": f"market-{index}"} for index in range(100)]
-    second_page = [{"slug": "market-100"}]
+    # Data API v2: records are snake_case, paging is cursor based.
+    def record(index: int) -> dict:
+        return {"slug": f"market-{index}", "token_id": f"tok-{index}", "current_size": 5.0, "avg_price": 0.5}
+
+    first_page = {
+        "data": [record(index) for index in range(100)],
+        "pagination": {"has_more": True, "next_cursor": "cursor-1"},
+    }
+    second_page = {
+        "data": [record(100)],
+        "pagination": {"has_more": False, "next_cursor": None},
+    }
     session = StubGammaSession(
         [
             StubGammaResponse(payload=first_page, status=200),
@@ -638,6 +867,8 @@ async def test_fetch_open_positions_paginates_all_pages() -> None:
     positions = await _fetch_open_positions(session, "0xwallet")
 
     assert len(positions) == 101
+    assert positions[0]["slug"] == "market-0"  # normalised to the legacy shape
+    assert positions[0]["asset"] == "tok-0"
     assert session.calls == 2
 
 
@@ -645,7 +876,7 @@ async def test_fetch_open_positions_paginates_all_pages() -> None:
 async def test_fetch_open_positions_rejects_unexpected_success_payload() -> None:
     session = StubGammaSession([StubGammaResponse(payload={"unexpected": []}, status=200)])
 
-    with pytest.raises(ValueError, match="missing data/positions"):
+    with pytest.raises(ValueError, match="missing data list"):
         await _fetch_open_positions(session, "0xwallet")
 
 
@@ -666,6 +897,22 @@ async def test_refresh_markets_preserves_existing_universe_on_fetch_failure() ->
     assert set(runtime._markets_by_slug) == {existing_market.slug, pending_market.slug}
     assert pending_market.slug in runtime._pending_entries_by_slug
     assert runtime._last_error.startswith("markets_refresh_failed:")
+
+
+@pytest.mark.asyncio
+async def test_refresh_markets_passes_the_discovery_options_to_gamma() -> None:
+    runtime = _make_runtime(
+        cfg=NothingHappensConfig(sports_futures="negrisk", min_market_volume=1234.0, sports_futures_max_age_days=3.0)
+    )
+    fetch = AsyncMock(return_value=[])
+
+    with patch("bot.strategy.nothing_happens.fetch_candidate_markets", new=fetch):
+        await runtime._refresh_markets()
+
+    kwargs = fetch.await_args.kwargs
+    assert kwargs["sports_futures"] == "negrisk"
+    assert kwargs["sports_futures_max_age_days"] == 3.0
+    assert kwargs["min_volume"] == 1234.0 and kwargs["windowed"] is True
 
 
 @pytest.mark.asyncio

@@ -54,3 +54,14 @@ resolved_markets.json
 reconstruct_pnl_actual.csv
 *.parquet
 .claude/
+
+# paper trading state
+paper_state.json
+paper_state.json.tmp
+paper_*.json
+paper_*.json.tmp
+trades_*.jsonl
+run*.log
+
+# backtest downloads (regenerate with backtest/01..03)
+backtest/data/

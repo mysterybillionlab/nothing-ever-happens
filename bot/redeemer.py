@@ -22,14 +22,11 @@ from eth_account.messages import encode_defunct
 from web3 import Web3
 from web3.middleware import ExtraDataToPOAMiddleware
 
+from bot.data_api import DATA_API_BASE, POSITIONS_ENDPOINT, fetch_positions  # noqa: F401
 from bot.proxy_wallet import CT_ADDRESS, SAFE_ABI, ZERO_ADDRESS
 from bot.trade_ledger import record_order
 
 logger = logging.getLogger(__name__)
-
-# Polymarket Data API (unauthenticated)
-DATA_API_BASE = "https://data-api.polymarket.com"
-POSITIONS_ENDPOINT = f"{DATA_API_BASE}/positions"
 
 # Polymarket collateral: USDC.e on Polygon
 USDC_ADDRESS = "0x2791Bca1f2de4661ED88A30C99A7a9449Aa84174"
@@ -146,57 +143,26 @@ class Redeemer:
                 logger.error("redeemer_error: %s", e)
 
     async def _fetch_redeemable_positions(self) -> list[dict]:
-        """Query Polymarket Data API for redeemable positions held by this wallet."""
+        """Query Polymarket Data API v2 for redeemable positions held by this wallet."""
         try:
-            positions: list[dict] = []
-            offset = 0
             if self._session is not None:
-                session = self._session
-                while True:
-                    page = await self._do_fetch(session, offset=offset)
-                    positions.extend(page)
-                    if len(page) < POSITIONS_PAGE_LIMIT:
-                        return positions
-                    offset += len(page)
+                return await self._do_fetch(self._session)
             async with aiohttp.ClientSession() as session:
-                while True:
-                    page = await self._do_fetch(session, offset=offset)
-                    positions.extend(page)
-                    if len(page) < POSITIONS_PAGE_LIMIT:
-                        return positions
-                    offset += len(page)
+                return await self._do_fetch(session)
         except Exception as e:
             logger.warning("redeemer_fetch_failed: %s", e)
             return []
 
-    async def _do_fetch(self, session: aiohttp.ClientSession, *, offset: int) -> list[dict]:
-        params = {
-            "user": self._proxy_address,
-            "redeemable": "true",
-            "sizeThreshold": "0",
-            "limit": str(POSITIONS_PAGE_LIMIT),
-            "offset": str(offset),
-        }
-        async with session.get(
-            POSITIONS_ENDPOINT,
-            params=params,
-            timeout=aiohttp.ClientTimeout(total=FETCH_TIMEOUT_SEC),
-        ) as resp:
-            if resp.status != 200:
-                logger.warning(
-                    "redeemer_api_error: status=%d", resp.status,
-                )
-                return []
-            data = await resp.json()
-            if isinstance(data, dict):
-                data = data.get("data") or data.get("positions") or []
-            if not isinstance(data, list):
-                logger.warning(
-                    "redeemer_api_unexpected: type=%s",
-                    type(data).__name__,
-                )
-                return []
-            return [item for item in data if isinstance(item, dict)]
+    async def _do_fetch(self, session: aiohttp.ClientSession) -> list[dict]:
+        # v1 /positions was retired; fetch_positions pages the v2 cursor API and returns
+        # records in the legacy shape (conditionId, size, redeemable...).
+        return await fetch_positions(
+            session,
+            self._proxy_address,
+            redeemable=True,
+            page_limit=POSITIONS_PAGE_LIMIT,
+            timeout_sec=FETCH_TIMEOUT_SEC,
+        )
 
     def _clear_stuck_nonces(self, w3: Web3) -> bool:
         """Detect and cancel stuck transactions by sending zero-value replacements.

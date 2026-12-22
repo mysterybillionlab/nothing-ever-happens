@@ -30,6 +30,21 @@ SAMPLE_POSITION = {
     "title": "BTC > $100000 at 12:05?",
 }
 
+# The same position as the Data API v2 returns it (snake_case, cursor paging).
+SAMPLE_V2_RECORD = {
+    "condition_id": SAMPLE_POSITION["conditionId"],
+    "token_id": "tok-1",
+    "slug": SAMPLE_POSITION["slug"],
+    "title": SAMPLE_POSITION["title"],
+    "current_size": 5.0,
+    "avg_price": 0.5,
+    "redeemable": True,
+}
+
+
+def _v2_page(records, next_cursor=None):
+    return {"data": records, "pagination": {"has_more": next_cursor is not None, "next_cursor": next_cursor}}
+
 
 # --- fetch tests ---
 
@@ -43,7 +58,11 @@ def _mock_data_api(status=200, json_data=None):
     """
     mock_resp = AsyncMock()
     mock_resp.status = status
-    mock_resp.json = AsyncMock(return_value=json_data or [])
+    mock_resp.json = AsyncMock(return_value=json_data if json_data is not None else _v2_page([]))
+    # aiohttp's raise_for_status() is synchronous: raise on HTTP errors, like the real client
+    mock_resp.raise_for_status = MagicMock(
+        side_effect=RuntimeError(f"HTTP {status}") if status >= 400 else None
+    )
 
     mock_get_ctx = AsyncMock()
     mock_get_ctx.__aenter__.return_value = mock_resp
@@ -64,6 +83,7 @@ def _mock_data_api_pages(*, pages):
     for page in pages:
         mock_resp = AsyncMock()
         mock_resp.status = 200
+        mock_resp.raise_for_status = MagicMock()
         mock_resp.json = AsyncMock(return_value=page)
         mock_get_ctx = AsyncMock()
         mock_get_ctx.__aenter__.return_value = mock_resp
@@ -76,14 +96,16 @@ def _mock_data_api_pages(*, pages):
 
 @pytest.mark.asyncio
 async def test_fetch_returns_positions(redeemer):
-    """Data API returning a list of positions should work."""
-    mock_ctx = _mock_data_api(status=200, json_data=[SAMPLE_POSITION])
+    """Data API v2 positions come back in the legacy shape the redeemer consumes."""
+    not_redeemable = dict(SAMPLE_V2_RECORD, condition_id="0x" + "ee" * 32, redeemable=False)
+    mock_ctx = _mock_data_api(status=200, json_data=_v2_page([SAMPLE_V2_RECORD, not_redeemable]))
 
     with patch("bot.redeemer.aiohttp.ClientSession", return_value=mock_ctx):
         result = await redeemer._fetch_redeemable_positions()
 
-    assert len(result) == 1
+    assert len(result) == 1  # redeemable filter is applied client-side (the API ignores it)
     assert result[0]["conditionId"] == SAMPLE_POSITION["conditionId"]
+    assert result[0]["size"] == 5.0
 
 
 @pytest.mark.asyncio
@@ -111,8 +133,11 @@ async def test_fetch_handles_network_error(redeemer):
 
 @pytest.mark.asyncio
 async def test_fetch_paginates_redeemable_positions(redeemer):
-    first_page = [dict(SAMPLE_POSITION, conditionId=f"0x{index:064x}") for index in range(100)]
-    second_page = [dict(SAMPLE_POSITION, conditionId="0x" + "ff" * 32)]
+    first_page = _v2_page(
+        [dict(SAMPLE_V2_RECORD, condition_id=f"0x{index:064x}") for index in range(100)],
+        next_cursor="cursor-1",
+    )
+    second_page = _v2_page([dict(SAMPLE_V2_RECORD, condition_id="0x" + "ff" * 32)])
     mock_ctx, mock_session = _mock_data_api_pages(pages=[first_page, second_page])
 
     with patch("bot.redeemer.aiohttp.ClientSession", return_value=mock_ctx):

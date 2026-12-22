@@ -48,7 +48,50 @@ def _build_exchange(exchange_cfg):
         from bot.exchange.polymarket_clob import PolymarketClobExchangeClient
 
         return PolymarketClobExchangeClient(exchange_cfg, allow_trading=True)
-    return PaperExchangeClient()
+    if os.getenv("PAPER_REAL_BOOKS", "1").strip().lower() in {"0", "false", "no", "off"}:
+        return PaperExchangeClient()  # legacy fake exchange: fixed 0.50 ask, no settlement
+    from bot.exchange.paper_live import LiveBookPaperExchangeClient
+
+    fee_override = (os.getenv("PAPER_FEE_RATE") or "").strip()
+    return LiveBookPaperExchangeClient(
+        state_path=os.getenv("PAPER_STATE_PATH", "paper_state.json"),
+        initial_balance=float(os.getenv("PAPER_INITIAL_BALANCE", "1000")),
+        fee_rate_override=float(fee_override) if fee_override else None,
+    )
+
+
+def _ensure_paper_only_options(exchange_cfg, strategy_cfg) -> None:
+    """Refuse options that were only backtested and paper-tested when real orders could be sent."""
+    if exchange_cfg.live_send_enabled and strategy_cfg.sports_futures != "off":
+        raise RuntimeError(
+            "sports_futures is paper-only: it was backtested but never tested with live orders "
+            "(multi-candidate markets use the neg-risk contracts). "
+            "Set sports_futures to 'off' (PM_NH_SPORTS_FUTURES=off) before enabling live trading."
+        )
+
+
+def _install_signal_handlers(loop, callback) -> None:
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        try:
+            loop.add_signal_handler(sig, callback)
+        except NotImplementedError:
+            # Windows event loops have no add_signal_handler: fall back to signal.signal, which
+            # runs in the main thread, so hop back onto the loop thread-safely.
+            signal.signal(sig, lambda *_args: loop.call_soon_threadsafe(callback))
+
+
+async def _paper_settler(exchange, shutdown: asyncio.Event, interval_sec: float, executor) -> None:
+    """Periodically settle paper positions whose market has resolved (first pass runs at startup)."""
+    loop = asyncio.get_running_loop()
+    while not shutdown.is_set():
+        try:
+            await loop.run_in_executor(executor, exchange.settle_resolved)
+        except Exception:
+            logger.exception("paper_settle_failed")
+        try:
+            await asyncio.wait_for(shutdown.wait(), timeout=interval_sec)
+        except asyncio.TimeoutError:
+            pass
 
 
 def _resolve_live_wallet_address(exchange_cfg) -> str | None:
@@ -87,6 +130,7 @@ async def run():
     _patch_clob_http_timeout()
 
     exchange_cfg, strategy_cfg = load_nothing_happens_config()
+    _ensure_paper_only_options(exchange_cfg, strategy_cfg)
     strategy_wallet_address = _resolve_live_wallet_address(exchange_cfg)
 
     database_url = os.getenv("DATABASE_URL")
@@ -108,6 +152,11 @@ async def run():
             "cash_pct_per_trade": strategy_cfg.cash_pct_per_trade,
             "min_trade_amount": strategy_cfg.min_trade_amount,
             "max_entry_price": strategy_cfg.max_entry_price,
+            "min_entry_price": strategy_cfg.min_entry_price,
+            "sports_futures": strategy_cfg.sports_futures,
+            "sports_futures_min_entry_price": strategy_cfg.sports_futures_min_entry_price,
+            "sports_futures_min_days_to_end": strategy_cfg.sports_futures_min_days_to_end,
+            "sports_futures_max_age_days": strategy_cfg.sports_futures_max_age_days,
             "allowed_slippage": strategy_cfg.allowed_slippage,
             "price_poll_interval_sec": strategy_cfg.price_poll_interval_sec,
             "market_refresh_interval_sec": strategy_cfg.market_refresh_interval_sec,
@@ -174,9 +223,7 @@ async def run():
         logger.info("Shutdown signal received; stopping gracefully")
         shutdown.set()
 
-    loop = asyncio.get_running_loop()
-    for sig in (signal.SIGINT, signal.SIGTERM):
-        loop.add_signal_handler(sig, on_signal)
+    _install_signal_handlers(asyncio.get_running_loop(), on_signal)
 
     async with aiohttp.ClientSession() as session:
         if redeemer is not None:
@@ -222,6 +269,11 @@ async def run():
             )
         if redeemer is not None:
             feed_factories["redeemer"] = lambda: redeemer.run()
+        if hasattr(exchange, "settle_resolved"):
+            settle_interval = float(os.getenv("PAPER_SETTLE_INTERVAL_SEC", "900"))
+            feed_factories["paper_settler"] = lambda: _paper_settler(
+                exchange, shutdown, settle_interval, background_executor
+            )
 
         tasks: dict[str, asyncio.Task] = {}
         for name, factory in feed_factories.items():
