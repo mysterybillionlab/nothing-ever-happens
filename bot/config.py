@@ -151,8 +151,8 @@ class NothingHappensConfig:
     # Sports-future markets must end in more than this many days (0 disables it). Backtested gains came
     # from entries 60-90 days before the end; late entries showed none. A hypothesis for paper testing.
     sports_futures_min_days_to_end: float = 0.0
-    # Sports-future markets must have been created within this many days (0 disables it). The backtested
-    # gain was largest for entries right after a market's creation. A hypothesis for paper testing.
+    # Sports-future markets must have been created within this many days (0 disables it). The gain
+    # once measured right after a market's creation did not survive a check against real fills (see README).
     sports_futures_max_age_days: float = 0.0
 
 

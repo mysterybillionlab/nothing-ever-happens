@@ -17,6 +17,8 @@ python backtest/02_check_events.py      # a few min: exact "single-market event"
 python backtest/03_fetch_history.py     # ~7 min: NO-token price history (resumable; --limit N for a quick test)
 python backtest/04_report_standalone.py # the bot's universe: costs, months, volume, entry floor, what a fresh start buys
 python backtest/05_report_segments.py   # the other segments, sports futures, price bands, timing, market age
+python backtest/06_fetch_trades.py      # ~5 min: the trade tape of every market the rule buys (about 1,600)
+python backtest/07_report_real_fills.py # the same rule at real fills, and with the volume known at entry
 python backtest/spread_probe.py         # live order books: how far above the midpoint is the best NO ask?
 ```
 
@@ -31,6 +33,7 @@ defaults to 2025-01-01 .. 2026-12-01 (`--start`, `--end` on step 1), so a rerun 
 | `02_check_events.py` | looks each candidate's event up in Gamma to confirm it has a single market |
 | `03_fetch_history.py` | NO-token price history over the last 90 days of each market |
 | `04_report_standalone.py`, `05_report_segments.py` | the tables |
+| `06_fetch_trades.py`, `07_report_real_fills.py` | check of the two weakest assumptions: recorded prices and final volume |
 | `spread_probe.py` | live order-book check of the cost assumption |
 
 ## How the numbers are built
@@ -47,7 +50,10 @@ defaults to 2025-01-01 .. 2026-12-01 (`--start`, `--end` on step 1), so a rerun 
 ## Limits to keep in mind
 
 - Markets are selected by their **final** volume (>= $10k), which is only known after the fact.
-- Prices are from price history (hourly where available, 4-hour buckets otherwise), not historical books.
+- Prices are from price history (hourly where available, 4-hour buckets otherwise), not historical books. **In a
+  market nobody has traded yet, the recorded price is the midpoint of an empty book**, often 0.50. This is what
+  produced the sports-futures gain in report 05; report 07 shows it disappears at real fills.
+- Report 07 only sees asks that somebody took. An ask that stood unfilled at a good price is invisible to it.
 - An "entry floor" row drops the trades paid below it; it does not look for a later entry.
 - The "switched on on the 1st of each month" table buys the last price recorded in the two days before the start;
   the same market can be bought at several starts.

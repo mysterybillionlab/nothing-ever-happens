@@ -1,0 +1,57 @@
+# report_real_fills.txt - Run on 2026-12-31 with the scripts in this folder; resolved markets 2025-01-01 .. 2026-12-01.
+
+markets with a trade tape: 1633; incomplete (too many fills, left out of every row): 12
+
+=== bot universe (standalone) ===
+recorded                                 n= 657 groups= 657  NO won 50.1% paid 44.8%  return   +8.3% [-2%, +19%]
+volume                                   n= 479 groups= 479  NO won 41.3% paid 39.2%  return   -5.0% [-18%, +9%]
+fills                                    n= 614 groups= 614  NO won 48.4% paid 44.0%  return   +8.0% [-3%, +19%]
+both                                     n= 490 groups= 490  NO won 43.9% paid 40.5%  return   +9.2% [-9%, +29%]
+  fills, any fill size                   n= 650 groups= 650  NO won 49.5% paid 45.9%  return  +36.6% [+4%, +82%]
+  both, any fill size                    n= 535 groups= 535  NO won 42.4% paid 38.6%  return   +6.7% [-9%, +26%]
+  recorded, each market's own fee        n= 657 groups= 657  NO won 50.1% paid 44.8%  return  +11.2% [+1%, +22%]
+  volume, each market's own fee          n= 479 groups= 479  NO won 41.3% paid 39.2%  return   -2.4% [-16%, +12%]
+  fills, each market's own fee           n= 614 groups= 614  NO won 48.4% paid 44.0%  return  +11.0% [+0%, +22%]
+  both, each market's own fee            n= 490 groups= 490  NO won 43.9% paid 40.5%  return  +12.4% [-6%, +34%]
+  recorded: within 2 days of creation    n= 437 groups= 437  NO won 47.1% paid 44.4%  return   +5.4% [-8%, +20%]
+  recorded: later                        n= 220 groups= 220  NO won 55.9% paid 45.7%  return  +14.0% [-1%, +30%]
+  fills: within 2 days of creation       n= 412 groups= 412  NO won 46.4% paid 44.3%  return   +6.5% [-7%, +21%]
+  fills: later                           n= 202 groups= 202  NO won 52.5% paid 43.4%  return  +11.2% [-6%, +28%]
+  both: within 2 days of creation        n= 178 groups= 178  NO won 41.6% paid 39.7%  return  +27.9% [-11%, +75%]
+  both: later                            n= 312 groups= 312  NO won 45.2% paid 41.0%  return   -1.5% [-16%, +14%]
+  published entries, by market age: share with no trade at all yet, and with a real NO fill at that price or better
+    within 2 days  n= 437  no trade yet  23% | filled within 4h  57%  24h  80%  72h  85%
+      within 2 days, filled within 24h     n= 348 groups= 348  NO won 42.2% paid 42.4%  return   +1.0% [-15%, +19%]
+      within 2 days, not filled            n=  89 groups=  89  NO won 66.3% paid 51.9%  return  +22.6% [+4%, +42%]
+    later          n= 220  no trade yet   0% | filled within 4h  40%  24h  59%  72h  67%
+      later, filled within 24h             n= 130 groups= 130  NO won 43.8% paid 43.2%  return   -8.2% [-29%, +14%]
+      later, not filled                    n=  90 groups=  90  NO won 73.3% paid 49.2%  return  +46.1% [+23%, +68%]
+
+=== neg-risk sports futures, NO at 0.45-0.65 ===
+recorded                                 n= 738 groups= 412  NO won 74.0% paid 57.2%  return  +27.4% [+21%, +33%]
+volume                                   n= 256 groups= 207  NO won 57.8% paid 59.2%  return   -5.1% [-14%, +4%]
+fills                                    n= 400 groups= 302  NO won 59.5% paid 58.8%  return   -1.0% [-8%, +6%]
+both                                     n= 269 groups= 207  NO won 60.2% paid 58.9%  return   -0.6% [-10%, +8%]
+  fills, any fill size                   n= 454 groups= 336  NO won 59.5% paid 59.2%  return   -2.0% [-9%, +5%]
+  both, any fill size                    n= 285 groups= 216  NO won 61.4% paid 59.3%  return   +1.5% [-8%, +10%]
+  recorded, each market's own fee        n= 738 groups= 412  NO won 74.0% paid 57.2%  return  +29.6% [+23%, +35%]
+  volume, each market's own fee          n= 256 groups= 207  NO won 57.8% paid 59.2%  return   -3.5% [-13%, +5%]
+  fills, each market's own fee           n= 400 groups= 302  NO won 59.5% paid 58.8%  return   +0.6% [-7%, +8%]
+  both, each market's own fee            n= 269 groups= 207  NO won 60.2% paid 58.9%  return   +1.1% [-8%, +10%]
+  recorded: within 2 days of creation    n= 417 groups= 217  NO won 76.5% paid 56.0%  return  +34.0% [+27%, +41%]
+  recorded: later                        n= 321 groups= 216  NO won 70.7% paid 58.8%  return  +18.8% [+7%, +29%]
+  fills: within 2 days of creation       n=  74 groups=  68  NO won 60.8% paid 58.1%  return   +2.9% [-16%, +20%]
+  fills: later                           n= 326 groups= 248  NO won 59.2% paid 58.9%  return   -1.9% [-10%, +6%]
+  both: within 2 days of creation        n=  13  (too few)
+  both: later                            n= 256 groups= 196  NO won 60.5% paid 58.9%  return   -0.1% [-9%, +9%]
+  both: today's kind                     n= 161 groups= 112  NO won 60.9% paid 58.9%  return   -0.3% [-11%, +10%]
+  both: older markets                    n= 108 groups=  95  NO won 59.3% paid 58.8%  return   -1.1% [-17%, +13%]
+  recorded: price 0.49-0.51              n= 243 groups= 126  NO won 81.5% paid 53.8%  return  +48.1% [+38%, +57%]
+  recorded: any other price              n= 495 groups= 326  NO won 70.3% paid 58.9%  return  +17.2% [+10%, +24%]
+  published entries, by market age: share with no trade at all yet, and with a real NO fill at that price or better
+    within 2 days  n= 417  no trade yet  84% | filled within 4h   4%  24h  10%  72h  18%
+      within 2 days, filled within 24h     n=  40 groups=  39  NO won 60.0% paid 58.2%  return   -1.3% [-26%, +22%]
+      within 2 days, not filled            n= 377 groups= 186  NO won 78.2% paid 55.8%  return  +37.7% [+30%, +44%]
+    later          n= 321  no trade yet  16% | filled within 4h  25%  24h  39%  72h  48%
+      later, filled within 24h             n= 126 groups= 106  NO won 57.1% paid 60.3%  return   -7.1% [-21%, +7%]
+      later, not filled                    n= 195 groups= 127  NO won 79.5% paid 57.9%  return  +35.5% [+22%, +47%]

@@ -78,7 +78,8 @@ settled. Simulated as a bot switched on on the 1st of each month from Jan 2025 t
 | NO 0.45 - 0.65 | 90 | +12% (-8% to +32%) |
 | everything, with `min_entry_price = 0.15` | 211 | +10% (-10% to +30%) |
 
-For comparison, the same costs at the first qualifying price give +7.7% (-3% to +19%). 14 of the 21 start dates
+For comparison, the same costs at the first qualifying price give +7.7% (-3% to +19%), and buying at the first
+real fill of $20 or more gives +8.0% (-3% to +19%, `backtest/07_report_real_fills.py`). 14 of the 21 start dates
 ended negative. A floor of 0.15 would have avoided the worst group, but that threshold was picked after seeing
 these results and its interval still includes zero. Over a long run only the first purchases are of this kind;
 markets created afterwards are bought as they qualify.
@@ -114,6 +115,15 @@ Both runs see the same markets at the same time, so the difference between them 
 Do not set `DASHBOARD_PORT` on both (they would fight over the port).
 
 ### Optional segment: sports futures (`sports_futures`, paper mode only)
+
+> **Correction, 2026-12-31: the backtested gain of this segment is not real. Leave it off.** The figures below
+> buy at *recorded* prices, and the price history records the midpoint of an empty book (often 0.50) as a price.
+> Checked against the trade tape (`backtest/07_report_real_fills.py`): of the entries made within two days of a
+> market's creation, 84% were in markets where nobody had traded yet, and only 10% had a real fill at that price
+> or better within 24 hours. Buying at the first real fill of $20 or more instead turns **+27.4%** (+21% to +33%)
+> into **-1.0%** (-8% to +6%, 400 trades), and -0.6% (-10% to +8%) once the market has already traded 10,000
+> shares. The price band, the market-age effect and the comparison with other segments below rest on the same
+> recorded prices; they are kept for the record only.
 
 The original bot skips sports, crypto, finance and every market that shares an event with another
 market. `sports_futures` (env `PM_NH_SPORTS_FUTURES`, default `off`) additionally trades **sports
@@ -181,7 +191,8 @@ Market age at entry is what the data points to, see the next option.
 
 **Optional market-age filter** (`sports_futures_max_age_days`, env `PM_NH_SPORTS_FUTURES_MAX_AGE_DAYS`,
 default 0 = off): keep only sports futures created within the last N days (Gamma's `startDate`, else
-`createdAt`; a market with no creation date is never bought). This is the lead the backtest points to
+`createdAt`; a market with no creation date is never bought). This was the lead the recorded prices pointed to;
+it did not survive the check against real fills, see the correction above
 (buying within two days of creation returned +35.9%, later +16.9%), and it is a **hypothesis to test in
 paper mode**: the age effect was found after looking at the data. Things to know:
 
